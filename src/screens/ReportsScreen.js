@@ -1,295 +1,252 @@
 import React, { useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView,
-  Dimensions, TouchableOpacity
+  Dimensions, TouchableOpacity, StatusBar
 } from 'react-native';
 import { useFinance } from '../context/FinanceContext';
 import { COLORS, SIZES } from '../constants/theme';
 import {
-  TrendingUp, TrendingDown, DollarSign, Activity,
-  ArrowUpRight, ArrowDownRight, Wallet, Calendar
+  LineChart,
+  BarChart,
+  PieChart,
+} from "react-native-chart-kit";
+import {
+  TrendingUp, TrendingDown, Activity,
+  ArrowUpRight, ArrowDownRight, Wallet,
+  Coins, PieChart as PieIcon, BarChart3, LineChart as LineIcon,
+  Clock, Calendar as CalendarIcon
 } from 'lucide-react-native';
 
+const screenWidth = Dimensions.get("window").width;
 const CHART_COLORS = ['#6366F1', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#14B8A6'];
 
 const ReportsScreen = () => {
-  const { transactions, debts, accounts, isDarkMode } = useFinance();
+  const { transactions, debts, accounts, isDarkMode, rechargeTransactions } = useFinance();
   const theme = isDarkMode ? COLORS.dark : COLORS.light;
-  const screenWidth = Dimensions.get('window').width;
-  const [activeFilter, setActiveFilter] = useState('all'); // all, income, expense
+  
+  const [activeCurrency, setActiveCurrency] = useState('USD');
+  const [timeRange, setTimeRange] = useState('month'); // weekly, month, year, all
 
-  // ── Totals ──
-  const totalIncome = transactions
-    .filter(t => t.type === 'income')
-    .reduce((s, t) => s + parseFloat(t.amount), 0);
+  const getCurrencySymbol = (curr) => {
+    switch (curr) {
+      case 'USD': return '$';
+      case 'TRY': return 'TL';
+      case 'SYP': return 'LS';
+      default: return curr;
+    }
+  };
 
-  const totalExpense = transactions
-    .filter(t => t.type === 'expense')
-    .reduce((s, t) => s + parseFloat(t.amount), 0);
+  // ── Time Filtering Logic ──
+  const filterByTime = (data) => {
+    const now = new Date();
+    return data.filter(item => {
+      const itemDate = new Date(item.date);
+      switch (timeRange) {
+        case 'weekly':
+          const oneWeekAgo = new Date();
+          oneWeekAgo.setDate(now.getDate() - 7);
+          return itemDate >= oneWeekAgo;
+        case 'month':
+          return itemDate.getMonth() === now.getMonth() && itemDate.getFullYear() === now.getFullYear();
+        case 'year':
+          return itemDate.getFullYear() === now.getFullYear();
+        case 'all':
+          return true;
+        default:
+          return true;
+      }
+    });
+  };
 
+  const filteredTransactions = filterByTime(transactions).filter(t => t.currency === activeCurrency);
+  const filteredRecharges = filterByTime(rechargeTransactions);
+  const currencyDebts = debts.filter(d => d.currency === activeCurrency && d.status !== 'paid');
+
+  const cashIncome = filteredTransactions.filter(t => t.type === 'income').reduce((s, t) => s + (parseFloat(t.amount) || 0), 0);
+  const cashExpense = filteredTransactions.filter(t => t.type === 'expense').reduce((s, t) => s + (parseFloat(t.amount) || 0), 0);
+  
+  const debtSales = activeCurrency === 'TRY' ? filteredRecharges
+    .filter(r => r.paymentType === 'debt')
+    .reduce((s, r) => s + (parseFloat(r.salePrice) || 0), 0) : 0;
+
+  const rechargeCosts = activeCurrency === 'TRY' ? filteredRecharges
+    .reduce((s, r) => s + (parseFloat(r.amount) || 0), 0) : 0;
+
+  const totalIncome = cashIncome + debtSales;
+  const totalExpense = cashExpense + rechargeCosts;
   const netBalance = totalIncome - totalExpense;
+  const pendingDebts = currencyDebts.filter(d => d.type === 'owe_me').reduce((s, d) => s + (parseFloat(d.amount) || 0), 0);
 
-  const totalDebts = debts
-    .filter(d => d.status === 'pending' && d.type === 'owe_me')
-    .reduce((s, d) => s + parseFloat(d.amount), 0);
+  // ── Real Logical Chart Data ──
+  const getLineChartData = () => {
+    const now = new Date();
+    let labels = [];
+    let incomeData = [];
+    let expenseData = [];
 
-  // ── Expense by Category ──
-  const expenseTransactions = transactions.filter(t => t.type === 'expense');
+    if (timeRange === 'year') {
+      // Logic for 12 Months
+      labels = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
+      for (let m = 0; m < 12; m++) {
+        const monthTransactions = transactions.filter(t => {
+          const d = new Date(t.date);
+          return d.getMonth() === m && d.getFullYear() === now.getFullYear() && t.currency === activeCurrency;
+        });
+        incomeData.push(monthTransactions.filter(t => t.type === 'income').reduce((s, t) => s + (parseFloat(t.amount) || 0), 0));
+        expenseData.push(monthTransactions.filter(t => t.type === 'expense').reduce((s, t) => s + (parseFloat(t.amount) || 0), 0));
+      }
+    } else {
+      // Logic for last 7 intervals (Days or Weeks)
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        const dayStr = d.toISOString().split('T')[0];
+        labels.push(d.getDate().toString());
+        
+        const dayTransactions = transactions.filter(t => t.date.startsWith(dayStr) && t.currency === activeCurrency);
+        incomeData.push(dayTransactions.filter(t => t.type === 'income').reduce((s, t) => s + (parseFloat(t.amount) || 0), 0));
+        expenseData.push(dayTransactions.filter(t => t.type === 'expense').reduce((s, t) => s + (parseFloat(t.amount) || 0), 0));
+      }
+    }
+
+    return {
+      labels,
+      datasets: [
+        { data: incomeData, color: (opacity = 1) => `rgba(16, 185, 129, ${opacity})`, strokeWidth: 2 },
+        { data: expenseData, color: (opacity = 1) => `rgba(239, 68, 68, ${opacity})`, strokeWidth: 2 }
+      ]
+    };
+  };
+
+  const lineChartData = getLineChartData();
+
   const categoryTotals = {};
-  expenseTransactions.forEach(t => {
+  filteredTransactions.filter(t => t.type === 'expense').forEach(t => {
     categoryTotals[t.category] = (categoryTotals[t.category] || 0) + parseFloat(t.amount);
   });
-  const sortedCategories = Object.entries(categoryTotals)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 6);
-  const maxCat = sortedCategories[0]?.[1] || 1;
+  
+  const pieData = Object.entries(categoryTotals).map(([name, population], i) => ({
+    name,
+    population,
+    color: CHART_COLORS[i % CHART_COLORS.length],
+    legendFontColor: "transparent",
+    legendFontSize: 0
+  })).sort((a, b) => b.population - a.population).slice(0, 5);
 
-  // ── Recent Transactions ──
-  const filtered = transactions
-    .filter(t => activeFilter === 'all' || t.type === activeFilter)
-    .slice(0, 7);
-
-  // ── Accounts Summary ──
-  const getAccountBalance = (accountId) => {
-    const inc = transactions.filter(t => t.type === 'income' && t.accountId === accountId)
-      .reduce((s, t) => s + parseFloat(t.amount), 0);
-    const exp = transactions.filter(t => t.type === 'expense' && t.accountId === accountId)
-      .reduce((s, t) => s + parseFloat(t.amount), 0);
-    return inc - exp;
+  const chartConfig = {
+    backgroundGradientFrom: theme.card,
+    backgroundGradientTo: theme.card,
+    color: (opacity = 1) => isDarkMode ? `rgba(255, 255, 255, ${opacity})` : `rgba(0, 0, 0, ${opacity})`,
+    labelColor: (opacity = 1) => theme.textSecondary,
+    decimalPlaces: 0,
+    propsForLabels: { fontSize: 8 }
   };
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: theme.background }]} showsVerticalScrollIndicator={false}>
+      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
 
-      {/* ── KPI Cards ── */}
-      <View style={[styles.kpiRow, { paddingHorizontal: SIZES.padding }]}>
-        <KpiCard
-          label="إجمالي الدخل"
-          value={`$${totalIncome.toFixed(0)}`}
-          icon={<TrendingUp size={20} color="#10B981" />}
-          color="#10B981"
-          bg="#10B98115"
-          theme={theme}
-        />
-        <KpiCard
-          label="إجمالي المصاريف"
-          value={`$${totalExpense.toFixed(0)}`}
-          icon={<TrendingDown size={20} color="#EF4444" />}
-          color="#EF4444"
-          bg="#EF444415"
-          theme={theme}
-        />
+      <View style={[styles.rangeTabs, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        {[
+          { id: 'weekly', label: 'الأسبوع' },
+          { id: 'month', label: 'الشهر' },
+          { id: 'year', label: 'السنة' },
+          { id: 'all', label: 'الكل' }
+        ].map((range) => (
+          <TouchableOpacity key={range.id} style={[styles.rangeTab, timeRange === range.id && { backgroundColor: theme.primary }]} onPress={() => setTimeRange(range.id)}>
+            <Text style={[styles.rangeTabText, { color: timeRange === range.id ? '#fff' : theme.textSecondary }]}>{range.label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
-      <View style={[styles.kpiRow, { paddingHorizontal: SIZES.padding, marginTop: 12 }]}>
-        <KpiCard
-          label="صافي الرصيد"
-          value={`$${netBalance.toFixed(0)}`}
-          icon={<DollarSign size={20} color="#6366F1" />}
-          color="#6366F1"
-          bg="#6366F115"
-          theme={theme}
-        />
-        <KpiCard
-          label="ديون قيد التحصيل"
-          value={`$${totalDebts.toFixed(0)}`}
-          icon={<Activity size={20} color="#F59E0B" />}
-          color="#F59E0B"
-          bg="#F59E0B15"
-          theme={theme}
-        />
+      <View style={[styles.currencyTabs, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        {['USD', 'TRY', 'SYP'].map((curr) => (
+          <TouchableOpacity key={curr} style={[styles.currencyTab, activeCurrency === curr && { backgroundColor: theme.primary }]} onPress={() => setActiveCurrency(curr)}>
+            <Text style={[styles.currencyTabText, { color: activeCurrency === curr ? '#fff' : theme.textSecondary }]}>{curr}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
-      {/* ── Income vs Expense Bar ── */}
-      <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border, marginHorizontal: SIZES.padding }]}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>نسبة الدخل مقابل المصاريف</Text>
-        <View style={styles.barTrack}>
-          {totalIncome + totalExpense > 0 ? (
-            <>
-              <View style={[styles.barSegment, {
-                flex: totalIncome / (totalIncome + totalExpense),
-                backgroundColor: '#10B981',
-                borderTopLeftRadius: 6, borderBottomLeftRadius: 6
-              }]} />
-              <View style={[styles.barSegment, {
-                flex: totalExpense / (totalIncome + totalExpense),
-                backgroundColor: '#EF4444',
-                borderTopRightRadius: 6, borderBottomRightRadius: 6
-              }]} />
-            </>
-          ) : (
-            <View style={[styles.barSegment, { flex: 1, backgroundColor: theme.border }]} />
-          )}
+      <View style={styles.kpiContainer}>
+        <View style={styles.kpiRow}>
+          <KpiCard label="الدخل" value={totalIncome} symbol={getCurrencySymbol(activeCurrency)} color="#10B981" icon={TrendingUp} theme={theme} />
+          <KpiCard label="المصاريف" value={totalExpense} symbol={getCurrencySymbol(activeCurrency)} color="#EF4444" icon={TrendingDown} theme={theme} />
         </View>
-        <View style={styles.barLegend}>
-          <View style={styles.legendItem}>
-            <View style={[styles.dot, { backgroundColor: '#EF4444' }]} />
-            <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
-              مصاريف {totalIncome + totalExpense > 0 ? Math.round(totalExpense / (totalIncome + totalExpense) * 100) : 0}%
-            </Text>
-          </View>
-          <View style={styles.legendItem}>
-            <View style={[styles.dot, { backgroundColor: '#10B981' }]} />
-            <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
-              دخل {totalIncome + totalExpense > 0 ? Math.round(totalIncome / (totalIncome + totalExpense) * 100) : 0}%
-            </Text>
-          </View>
+        <View style={styles.kpiRow}>
+          <KpiCard label="الربح الصافي" value={netBalance} symbol={getCurrencySymbol(activeCurrency)} color={theme.primary} icon={Activity} theme={theme} />
+          <KpiCard label="ديون معلقة" value={pendingDebts} symbol={getCurrencySymbol(activeCurrency)} color="#F59E0B" icon={Clock} theme={theme} />
         </View>
       </View>
 
-      {/* ── Expense by Category ── */}
-      {sortedCategories.length > 0 && (
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border, marginHorizontal: SIZES.padding }]}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>المصاريف حسب الفئة</Text>
-          {sortedCategories.map(([cat, amount], i) => (
-            <View key={cat} style={styles.catRow}>
-              <Text style={[styles.catAmount, { color: CHART_COLORS[i % 7] }]}>
-                ${amount.toFixed(1)}
-              </Text>
-              <View style={styles.catBarWrapper}>
-                <View style={[styles.catBarFill, {
-                  width: `${(amount / maxCat) * 100}%`,
-                  backgroundColor: CHART_COLORS[i % 7],
-                }]} />
-              </View>
-              <Text style={[styles.catLabel, { color: theme.text }]}>{cat}</Text>
+      <View style={[styles.chartCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        <View style={styles.chartHeader}>
+          <LineIcon size={18} color={theme.primary} />
+          <Text style={[styles.chartTitle, { color: theme.text }]}>تحليل الأداء (بيانات حقيقية)</Text>
+        </View>
+        <LineChart data={lineChartData} width={screenWidth - 60} height={180} chartConfig={chartConfig} bezier style={styles.chart} />
+        <View style={styles.customLegend}>
+          <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#EF4444' }]} /><Text style={[styles.legendText, { color: theme.textSecondary }]}>المصاريف</Text></View>
+          <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#10B981' }]} /><Text style={[styles.legendText, { color: theme.textSecondary }]}>الدخل</Text></View>
+        </View>
+      </View>
+
+      {pieData.length > 0 && (
+        <View style={[styles.chartCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <View style={styles.chartHeader}>
+            <PieIcon size={18} color={theme.primary} />
+            <Text style={[styles.chartTitle, { color: theme.text }]}>توزيع الفئات لهذه الفترة</Text>
+          </View>
+          <View style={{ flexDirection: 'row-reverse', alignItems: 'center', width: '100%' }}>
+            <PieChart data={pieData} width={screenWidth / 2} height={140} chartConfig={chartConfig} accessor={"population"} backgroundColor={"transparent"} paddingLeft={"15"} hasLegend={false} absolute />
+            <View style={styles.pieLegend}>
+              {pieData.map((item, idx) => (
+                <View key={idx} style={styles.legendRow}>
+                  <Text style={[styles.legendText, { color: theme.text, flex: 1, textAlign: 'right' }]}>{item.name}</Text>
+                  <View style={[styles.legendDot, { backgroundColor: item.color, marginLeft: 8 }]} />
+                </View>
+              ))}
             </View>
-          ))}
+          </View>
         </View>
       )}
 
-      {/* ── Accounts Balance ── */}
-      <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border, marginHorizontal: SIZES.padding }]}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>رصيد الحسابات</Text>
-        {accounts.map((acc) => {
-          const balance = getAccountBalance(acc.id);
-          const isPositive = balance >= 0;
-          return (
-            <View key={acc.id} style={[styles.accRow, { borderBottomColor: theme.border }]}>
-              <View style={styles.accRight}>
-                <Text style={[styles.accBalance, { color: isPositive ? '#10B981' : '#EF4444' }]}>
-                  {isPositive ? '+' : ''}{balance.toFixed(2)} {acc.currency === 'TRY' ? 'TL' : '$'}
-                </Text>
-              </View>
-              <View style={styles.accLeft}>
-                <Text style={[styles.accName, { color: theme.text }]}>{acc.name}</Text>
-                <Text style={[styles.accCurrency, { color: theme.textSecondary }]}>{acc.currency}</Text>
-              </View>
-            </View>
-          );
-        })}
-      </View>
-
-      {/* ── Recent Transactions ── */}
-      <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border, marginHorizontal: SIZES.padding, marginBottom: 30 }]}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>آخر العمليات</Text>
-        
-        {/* Filter Tabs */}
-        <View style={[styles.filterRow, { backgroundColor: theme.background }]}>
-          {[['all', 'الكل'], ['income', 'دخل'], ['expense', 'مصاريف']].map(([key, label]) => (
-            <TouchableOpacity
-              key={key}
-              style={[styles.filterTab, activeFilter === key && { backgroundColor: theme.primary }]}
-              onPress={() => setActiveFilter(key)}
-            >
-              <Text style={{ color: activeFilter === key ? '#fff' : theme.textSecondary, fontSize: 13, fontWeight: '600' }}>
-                {label}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {filtered.length === 0 ? (
-          <Text style={[styles.noData, { color: theme.textSecondary }]}>لا توجد عمليات</Text>
-        ) : (
-          filtered.map((t) => {
-            const isIncome = t.type === 'income';
-            return (
-              <View key={t.id} style={[styles.txRow, { borderBottomColor: theme.border }]}>
-                <View style={[styles.txIcon, { backgroundColor: isIncome ? '#10B98115' : '#EF444415' }]}>
-                  {isIncome
-                    ? <ArrowUpRight size={18} color="#10B981" />
-                    : <ArrowDownRight size={18} color="#EF4444" />
-                  }
-                </View>
-                <View style={styles.txDetails}>
-                  <Text style={[styles.txNote, { color: theme.text }]} numberOfLines={1}>
-                    {t.note || t.category}
-                  </Text>
-                  <Text style={[styles.txDate, { color: theme.textSecondary }]}>
-                    {new Date(t.date).toLocaleDateString('ar-EG')}
-                  </Text>
-                </View>
-                <Text style={[styles.txAmount, { color: isIncome ? '#10B981' : '#EF4444' }]}>
-                  {isIncome ? '+' : '-'}{parseFloat(t.amount).toFixed(2)} {t.currency === 'TRY' ? 'TL' : '$'}
-                </Text>
-              </View>
-            );
-          })
-        )}
-      </View>
+      <View style={{ height: 40 }} />
     </ScrollView>
   );
 };
 
-// ── KPI Card Component ──
-const KpiCard = ({ label, value, icon, color, bg, theme }) => (
-  <View style={[styles.kpiCard, { backgroundColor: theme.card, borderColor: theme.border, flex: 1 }]}>
-    <View style={styles.kpiTop}>
-      <View style={[styles.kpiIcon, { backgroundColor: bg }]}>{icon}</View>
-      <Text style={[styles.kpiValue, { color }]}>{value}</Text>
-    </View>
+const KpiCard = ({ label, value, symbol, color, icon: Icon, theme }) => (
+  <View style={[styles.kpiCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+    <View style={[styles.kpiIconBg, { backgroundColor: color + '15' }]}><Icon size={18} color={color} /></View>
     <Text style={[styles.kpiLabel, { color: theme.textSecondary }]}>{label}</Text>
+    <Text style={[styles.kpiValue, { color }]}>{symbol} {(value || 0).toLocaleString()}</Text>
   </View>
 );
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingTop: 16 },
-  kpiRow: { flexDirection: 'row', gap: 12 },
-  kpiCard: {
-    borderRadius: 16, padding: 16, borderWidth: 1,
-    elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08, shadowRadius: 4,
-  },
-  kpiTop: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  kpiIcon: { width: 38, height: 38, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
-  kpiValue: { fontSize: 22, fontWeight: 'bold' },
-  kpiLabel: { fontSize: 12, textAlign: 'right' },
-  card: {
-    borderRadius: 18, padding: 18, borderWidth: 1, marginTop: 16,
-    elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06, shadowRadius: 4,
-  },
-  sectionTitle: { fontSize: 16, fontWeight: 'bold', textAlign: 'right', marginBottom: 16 },
-  // Bar
-  barTrack: { height: 12, flexDirection: 'row', borderRadius: 6, overflow: 'hidden', backgroundColor: '#E5E7EB', marginBottom: 12 },
-  barSegment: { height: '100%' },
-  barLegend: { flexDirection: 'row-reverse', justifyContent: 'flex-start', gap: 20 },
+  container: { flex: 1 },
+  rangeTabs: { flexDirection: 'row-reverse', marginHorizontal: SIZES.padding, marginTop: 15, borderRadius: 15, borderWidth: 1, padding: 4, gap: 4 },
+  rangeTab: { flex: 1, height: 38, justifyContent: 'center', alignItems: 'center', borderRadius: 10 },
+  rangeTabText: { fontSize: 11, fontWeight: 'bold' },
+  currencyTabs: { flexDirection: 'row-reverse', margin: SIZES.padding, marginTop: 10, borderRadius: 15, borderWidth: 1, padding: 4, gap: 4 },
+  currencyTab: { flex: 1, height: 40, justifyContent: 'center', alignItems: 'center', borderRadius: 10 },
+  currencyTabText: { fontSize: 12, fontWeight: 'bold' },
+  kpiContainer: { paddingHorizontal: SIZES.padding },
+  kpiRow: { flexDirection: 'row-reverse', gap: 10, marginBottom: 10 },
+  kpiCard: { flex: 1, padding: 12, borderRadius: 18, borderWidth: 1, alignItems: 'center' },
+  kpiIconBg: { width: 36, height: 36, borderRadius: 10, justifyContent: 'center', alignItems: 'center', marginBottom: 6 },
+  kpiLabel: { fontSize: 10, marginBottom: 2 },
+  kpiValue: { fontSize: 15, fontWeight: 'bold' },
+  chartCard: { margin: SIZES.padding, padding: 20, borderRadius: 25, borderWidth: 1, alignItems: 'center' },
+  chartHeader: { flexDirection: 'row-reverse', alignItems: 'center', alignSelf: 'flex-end', marginBottom: 15, gap: 8 },
+  chartTitle: { fontSize: 15, fontWeight: 'bold' },
+  chart: { marginVertical: 8, borderRadius: 16 },
+  customLegend: { flexDirection: 'row-reverse', justifyContent: 'center', gap: 20, marginTop: 10 },
   legendItem: { flexDirection: 'row-reverse', alignItems: 'center', gap: 6 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  // Category
-  catRow: { flexDirection: 'row-reverse', alignItems: 'center', marginBottom: 12, gap: 10 },
-  catLabel: { fontSize: 13, fontWeight: '500', width: 90, textAlign: 'right' },
-  catBarWrapper: { flex: 1, height: 8, backgroundColor: '#E5E7EB', borderRadius: 4, overflow: 'hidden' },
-  catBarFill: { height: '100%', borderRadius: 4 },
-  catAmount: { fontSize: 12, fontWeight: 'bold', width: 55, textAlign: 'left' },
-  // Accounts
-  accRow: { flexDirection: 'row-reverse', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: 1 },
-  accLeft: { alignItems: 'flex-end' },
-  accRight: { alignItems: 'flex-start', justifyContent: 'center' },
-  accName: { fontSize: 15, fontWeight: '600' },
-  accCurrency: { fontSize: 12, marginTop: 2 },
-  accBalance: { fontSize: 16, fontWeight: 'bold' },
-  // Transactions
-  filterRow: { flexDirection: 'row-reverse', borderRadius: 10, padding: 4, marginBottom: 14 },
-  filterTab: { flex: 1, paddingVertical: 7, borderRadius: 8, alignItems: 'center' },
-  txRow: { flexDirection: 'row-reverse', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, gap: 12 },
-  txIcon: { width: 38, height: 38, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
-  txDetails: { flex: 1, alignItems: 'flex-end' },
-  txNote: { fontSize: 14, fontWeight: '500' },
-  txDate: { fontSize: 12, marginTop: 2 },
-  txAmount: { fontSize: 14, fontWeight: 'bold' },
-  noData: { textAlign: 'center', marginVertical: 20, fontSize: 14 },
+  legendDot: { width: 10, height: 10, borderRadius: 5 },
+  legendText: { fontSize: 11, fontWeight: '600' },
+  pieLegend: { flex: 1, gap: 8, paddingRight: 10 },
+  legendRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
 });
 
 export default ReportsScreen;

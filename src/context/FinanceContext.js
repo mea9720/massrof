@@ -1,37 +1,44 @@
-import React, { createContext, useState, useEffect, useContext } from 'react';
+import React, { createContext, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import uuid from 'react-native-uuid';
-import { I18nManager } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
+import * as DocumentPicker from 'expo-document-picker';
+import { Alert } from 'react-native';
 
 const FinanceContext = createContext();
 
-export const useFinance = () => useContext(FinanceContext);
+const STORAGE_KEYS = [
+  '@transactions', '@debts', '@customers', '@accounts', 
+  '@categories', '@isDarkMode', '@userType', '@systemBalance', 
+  '@recharges', '@exchangeRates', '@transfers', '@isFirstTime', 
+  '@showRechargeSection', '@hasSeenWelcomeAlert'
+];
 
 export const FinanceProvider = ({ children }) => {
   const [transactions, setTransactions] = useState([]);
   const [debts, setDebts] = useState([]);
-  const [transfers, setTransfers] = useState([]);
   const [customers, setCustomers] = useState([]);
+  const [transfers, setTransfers] = useState([]);
   const [accounts, setAccounts] = useState([
-    { id: '1', name: 'شام كاش (USD)', currency: 'USD' },
-    { id: '2', name: 'شام كاش (SYP)', currency: 'SYP' },
-    { id: '3', name: 'بنك تركي', currency: 'TRY' },
-    { id: '4', name: 'كاش دولار', currency: 'USD' },
-    { id: '5', name: 'كاش تركي', currency: 'TRY' },
-    { id: '6', name: 'كاش سوري', currency: 'SYP' }
+    { id: '1', name: 'شام كاش (USD)', currency: 'USD', type: 'cash' },
+    { id: '2', name: 'شام كاش (SYP)', currency: 'SYP', type: 'cash' },
+    { id: '3', name: 'بنك تركي', currency: 'TRY', type: 'bank' },
   ]);
   const [categories, setCategories] = useState({
-    expense: ['طعام', 'مواصلات', 'فواتير', 'ترفيه', 'صحة', 'تسوق'],
-    income: ['راتب', 'عمل حر', 'استثمار', 'هدية'],
+    income: ['مبيع رصيد', 'دفعة دين', 'أرباح', 'أخرى'],
+    expense: ['شراء رصيد', 'دفع دين', 'إيجار', 'كهرباء', 'إنترنت', 'أخرى'],
   });
   const [isDarkMode, setIsDarkMode] = useState(false);
-  const [isRTL, setIsRTL] = useState(true); // Default to Arabic/RTL
-  const [pin, setPinState] = useState(null);
-  const [isPinEnabled, setIsPinEnabled] = useState(false);
+  const [isRTL, setIsRTL] = useState(true);
+  const [userType, setUserType] = useState('business');
+  const [isFirstTime, setIsFirstTime] = useState(true);
+  const [hasSeenWelcomeAlert, setHasSeenWelcomeAlert] = useState(false);
+  const [showRechargeSection, setShowRechargeSection] = useState(true);
   const [loading, setLoading] = useState(true);
-  const [userType, setUserTypeState] = useState(null); // 'business' or 'personal'
-  const [systemBalance, setSystemBalance] = useState(0); // TRY balance for recharge system
+  const [systemBalance, setSystemBalance] = useState(0);
   const [rechargeTransactions, setRechargeTransactions] = useState([]);
+  const [exchangeRates, setExchangeRates] = useState({ usdToTry: 34, usdToSyp: 15000 });
 
   useEffect(() => {
     loadData();
@@ -39,31 +46,30 @@ export const FinanceProvider = ({ children }) => {
 
   const loadData = async () => {
     try {
-      const storedTransactions = await AsyncStorage.getItem('@transactions');
-      const storedDebts = await AsyncStorage.getItem('@debts');
-      const storedTransfers = await AsyncStorage.getItem('@transfers');
-      const storedAccounts = await AsyncStorage.getItem('@accounts');
-      const storedCustomers = await AsyncStorage.getItem('@customers');
-      const storedCategories = await AsyncStorage.getItem('@categories');
-      const storedTheme = await AsyncStorage.getItem('@theme');
-      const storedPin = await AsyncStorage.getItem('@pin');
-      const storedPinEnabled = await AsyncStorage.getItem('@pinEnabled');
-      const storedSystemBalance = await AsyncStorage.getItem('@systemBalance');
-      const storedRecharges = await AsyncStorage.getItem('@recharges');
-      const storedUserType = await AsyncStorage.getItem('@userType');
+      const results = await Promise.all(STORAGE_KEYS.map(key => AsyncStorage.getItem(key)));
+      
+      const [
+        savedTransactions, savedDebts, savedCustomers, 
+        savedAccounts, savedCategories, savedTheme, 
+        savedUserType, savedSystemBalance, 
+        savedRecharges, savedRates, savedTransfers,
+        savedFirstTime, savedShowRecharge, savedSeenAlert
+      ] = results;
 
-      if (storedTransactions) setTransactions(JSON.parse(storedTransactions));
-      if (storedDebts) setDebts(JSON.parse(storedDebts));
-      if (storedTransfers) setTransfers(JSON.parse(storedTransfers));
-      if (storedAccounts) setAccounts(JSON.parse(storedAccounts));
-      if (storedCustomers) setCustomers(JSON.parse(storedCustomers));
-      if (storedCategories) setCategories(JSON.parse(storedCategories));
-      if (storedTheme) setIsDarkMode(storedTheme === 'dark');
-      if (storedPin) setPinState(storedPin);
-      if (storedPinEnabled) setIsPinEnabled(storedPinEnabled === 'true');
-      if (storedSystemBalance) setSystemBalance(parseFloat(storedSystemBalance));
-      if (storedRecharges) setRechargeTransactions(JSON.parse(storedRecharges));
-      if (storedUserType) setUserTypeState(storedUserType);
+      if (savedTransactions) setTransactions(JSON.parse(savedTransactions));
+      if (savedDebts) setDebts(JSON.parse(savedDebts));
+      if (savedCustomers) setCustomers(JSON.parse(savedCustomers));
+      if (savedAccounts) setAccounts(JSON.parse(savedAccounts));
+      if (savedCategories) setCategories(JSON.parse(savedCategories));
+      if (savedTheme) setIsDarkMode(JSON.parse(savedTheme));
+      if (savedUserType) setUserType(savedUserType);
+      if (savedSystemBalance) setSystemBalance(parseFloat(savedSystemBalance));
+      if (savedRecharges) setRechargeTransactions(JSON.parse(savedRecharges));
+      if (savedRates) setExchangeRates(JSON.parse(savedRates));
+      if (savedTransfers) setTransfers(JSON.parse(savedTransfers));
+      if (savedFirstTime) setIsFirstTime(JSON.parse(savedFirstTime));
+      if (savedShowRecharge) setShowRechargeSection(JSON.parse(savedShowRecharge));
+      if (savedSeenAlert) setHasSeenWelcomeAlert(JSON.parse(savedSeenAlert));
     } catch (e) {
       console.error('Failed to load data', e);
     } finally {
@@ -71,17 +77,185 @@ export const FinanceProvider = ({ children }) => {
     }
   };
 
-  const addCustomer = (name, phone = '') => {
-    const newCustomer = { id: uuid.v4(), name, phone };
-    const updated = [...customers, newCustomer];
-    setCustomers(updated);
-    saveData('@customers', updated);
+  const saveData = async (key, value) => {
+    try {
+      const stringValue = typeof value === 'string' ? value : JSON.stringify(value);
+      await AsyncStorage.setItem(key, stringValue);
+    } catch (e) {
+      console.error('Failed to save data', e);
+    }
+  };
+
+  // ── Backup & Restore Logic ──
+  const createBackup = async () => {
+    try {
+      const backupData = {};
+      const results = await Promise.all(STORAGE_KEYS.map(async key => {
+        const val = await AsyncStorage.getItem(key);
+        backupData[key] = val;
+      }));
+
+      const backupString = JSON.stringify(backupData);
+      const fileName = `massrof_backup_${new Date().toISOString().split('T')[0]}.json`;
+      const fileUri = FileSystem.documentDirectory + fileName;
+
+      await FileSystem.writeAsStringAsync(fileUri, backupString);
+      await Sharing.shareAsync(fileUri);
+      return true;
+    } catch (error) {
+      console.error('Backup failed', error);
+      return false;
+    }
+  };
+
+  const restoreBackup = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({ type: 'application/json' });
+      if (result.canceled) return false;
+
+      const fileContent = await FileSystem.readAsStringAsync(result.assets[0].uri);
+      const backupData = JSON.parse(fileContent);
+
+      // Validate basic structure
+      if (!backupData['@transactions'] && !backupData['@accounts']) {
+        throw new Error('Invalid backup file');
+      }
+
+      // Save all keys to AsyncStorage
+      await Promise.all(Object.entries(backupData).map(([key, value]) => {
+        if (value !== null) return AsyncStorage.setItem(key, value);
+      }));
+
+      Alert.alert('تمت الاستعادة بنجاح', 'يجب إعادة تشغيل التطبيق لتطبيق التغييرات الجديدة.');
+      loadData(); // Reload current state
+      return true;
+    } catch (error) {
+      console.error('Restore failed', error);
+      Alert.alert('فشل الاستعادة', 'تأكد من اختيار ملف نسخة احتياطية صحيح خاص بتطبيق مصروف.');
+      return false;
+    }
+  };
+
+  const completeOnboarding = () => {
+    setIsFirstTime(false);
+    saveData('@isFirstTime', false);
+  };
+
+  const markAlertAsSeen = () => {
+    setHasSeenWelcomeAlert(true);
+    saveData('@hasSeenWelcomeAlert', true);
+  };
+
+  const toggleRechargeSection = (enabled) => {
+    setShowRechargeSection(enabled);
+    saveData('@showRechargeSection', enabled);
+  };
+
+  const addTransaction = (data) => {
+    setTransactions(prev => {
+      const newTransaction = { ...data, id: uuid.v4(), date: new Date().toISOString() };
+      const updated = [newTransaction, ...prev];
+      saveData('@transactions', updated);
+      return updated;
+    });
+  };
+
+  const deleteTransaction = (id) => {
+    setTransactions(prev => {
+      const updated = prev.filter(t => t.id !== id);
+      saveData('@transactions', updated);
+      return updated;
+    });
+  };
+
+  const addRecharge = (data) => {
+    setRechargeTransactions(prev => {
+      const newTx = { ...data, id: uuid.v4(), date: new Date().toISOString() };
+      const updated = [newTx, ...prev];
+      saveData('@recharges', updated);
+      return updated;
+    });
+  };
+
+  const deleteRecharge = (id) => {
+    setRechargeTransactions(prev => {
+      const updated = prev.filter(tx => tx.id !== id);
+      saveData('@recharges', updated);
+      return updated;
+    });
+  };
+
+  const addDebt = (data) => {
+    setDebts(prev => {
+      const newDebt = { 
+        ...data, 
+        id: uuid.v4(), 
+        date: new Date().toISOString(), 
+        status: 'pending',
+        initialAmount: data.amount 
+      };
+      const updated = [newDebt, ...prev];
+      saveData('@debts', updated);
+      return updated;
+    });
+  };
+
+  const settleDebt = (debtId, accountId, paidAmount) => {
+    setDebts(prev => {
+      const updated = prev.map(d => {
+        if (d.id === debtId) {
+          const remaining = d.amount - paidAmount;
+          const newStatus = remaining <= 0 ? 'paid' : 'partially_paid';
+          addTransaction({
+            amount: paidAmount,
+            type: 'income',
+            category: 'دفعة دين',
+            accountId: accountId,
+            currency: d.currency,
+            note: `دفعة من دين ${d.name}`
+          });
+          return { ...d, amount: Math.max(0, remaining), status: newStatus };
+        }
+        return d;
+      });
+      saveData('@debts', updated);
+      return updated;
+    });
+  };
+
+  const deleteDebt = (id) => {
+    setDebts(prev => {
+      const updated = prev.filter(d => d.id !== id);
+      saveData('@debts', updated);
+      return updated;
+    });
+  };
+
+  const addCustomer = (name, phone) => {
+    if (customers.some(c => c.name === name)) return false;
+    setCustomers(prev => {
+      const newCustomer = { id: uuid.v4(), name, phone };
+      const updated = [newCustomer, ...prev];
+      saveData('@customers', updated);
+      return updated;
+    });
+    return true;
+  };
+
+  const updateCustomer = (id, name, phone) => {
+    setCustomers(prev => {
+      const updated = prev.map(c => c.id === id ? { ...c, name, phone } : c);
+      saveData('@customers', updated);
+      return updated;
+    });
   };
 
   const deleteCustomer = (id) => {
-    const updated = customers.filter(c => c.id !== id);
-    setCustomers(updated);
-    saveData('@customers', updated);
+    setCustomers(prev => {
+      const updated = prev.filter(c => c.id !== id);
+      saveData('@customers', updated);
+      return updated;
+    });
   };
 
   const updateSystemBalance = (newBalance) => {
@@ -89,237 +263,94 @@ export const FinanceProvider = ({ children }) => {
     saveData('@systemBalance', newBalance.toString());
   };
 
-  const addRecharge = (data) => {
-    // data: { customerName, appName, amount (TRY), paymentType, accountId, note }
-    const newRecharge = {
-      ...data,
-      id: uuid.v4(),
-      date: new Date().toISOString(),
-      status: 'completed',
-    };
-    const updated = [newRecharge, ...rechargeTransactions];
-    setRechargeTransactions(updated);
-    saveData('@recharges', updated);
-
-    // Deduct from system balance
-    const newBal = systemBalance - parseFloat(data.amount);
-    updateSystemBalance(newBal < 0 ? 0 : newBal);
-  };
-
-  const deleteRecharge = (id) => {
-    const updated = rechargeTransactions.filter(r => r.id !== id);
-    setRechargeTransactions(updated);
-    saveData('@recharges', updated);
-  };
-
-  const saveData = async (key, value) => {
-    try {
-      await AsyncStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
-    } catch (e) {
-      console.error('Failed to save data', e);
-    }
-  };
-
-  const setPin = (newPin) => {
-    setPinState(newPin);
-    saveData('@pin', newPin);
-  };
-
-  const togglePin = (enabled) => {
-    setIsPinEnabled(enabled);
-    saveData('@pinEnabled', enabled ? 'true' : 'false');
-  };
-
-  const setUserType = (type) => {
-    setUserTypeState(type);
-    saveData('@userType', type);
-  };
-
-  const addTransaction = (data) => {
-    const newTransaction = {
-      ...data,
-      id: uuid.v4(),
-      date: data.date || new Date().toISOString(),
-      currency: data.currency || 'USD',
-      accountId: data.accountId || '1',
-    };
-    const updatedTransactions = [newTransaction, ...transactions];
-    setTransactions(updatedTransactions);
-    saveData('@transactions', updatedTransactions);
-  };
-
-  const deleteTransaction = (id) => {
-    const updatedTransactions = transactions.filter(t => t.id !== id);
-    setTransactions(updatedTransactions);
-    saveData('@transactions', updatedTransactions);
-  };
-
   const addTransfer = (data) => {
-    const newTransfer = {
-      ...data,
-      id: uuid.v4(),
-      date: new Date().toISOString(),
-    };
-    const updatedTransfers = [newTransfer, ...transfers];
-    setTransfers(updatedTransfers);
-    saveData('@transfers', updatedTransfers);
+    setTransfers(prev => {
+      const newTransfer = { ...data, id: uuid.v4(), date: new Date().toISOString() };
+      const updated = [newTransfer, ...prev];
+      saveData('@transfers', updated);
+      return updated;
+    });
   };
 
   const deleteTransfer = (id) => {
-    const updatedTransfers = transfers.filter(t => t.id !== id);
-    setTransfers(updatedTransfers);
-    saveData('@transfers', updatedTransfers);
-  };
-
-  const addDebt = (data) => {
-    const newDebt = {
-      ...data,
-      id: uuid.v4(),
-      date: new Date().toISOString(),
-      status: 'pending',
-      currency: data.currency || 'USD',
-      accountId: data.accountId || '1',
-    };
-    const updatedDebts = [newDebt, ...debts];
-    setDebts(updatedDebts);
-    saveData('@debts', updatedDebts);
-  };
-
-  const deleteDebt = (id) => {
-    const updatedDebts = debts.filter(d => d.id !== id);
-    setDebts(updatedDebts);
-    saveData('@debts', updatedDebts);
-  };
-
-  const toggleDebtStatus = (id) => {
-    const updatedDebts = debts.map(d => 
-      d.id === id ? { ...d, status: d.status === 'pending' ? 'paid' : 'pending' } : d
-    );
-    setDebts(updatedDebts);
-    saveData('@debts', updatedDebts);
-  };
-
-  const settleDebt = (debtId, accountId, amountPaid) => {
-    const debt = debts.find(d => d.id === debtId);
-    if (!debt) return;
-
-    const remainingAmount = debt.amount - amountPaid;
-
-    // 1. Update debt: either mark as paid or reduce amount
-    const updatedDebts = debts.map(d => {
-      if (d.id === debtId) {
-        if (remainingAmount <= 0) {
-          return { ...d, amount: 0, status: 'paid' };
-        } else {
-          return { ...d, amount: remainingAmount };
-        }
-      }
-      return d;
-    });
-    setDebts(updatedDebts);
-    saveData('@debts', updatedDebts);
-
-    // 2. Add income transaction
-    const account = accounts.find(a => a.id === accountId);
-    addTransaction({
-      type: 'income',
-      amount: amountPaid,
-      category: 'تسديد ديون',
-      note: `تسديد ${remainingAmount <= 0 ? 'كامل' : 'جزء من'} دين ${debt.name}`,
-      currency: account?.currency || debt.currency,
-      accountId: accountId,
-      date: new Date().toISOString(),
+    setTransfers(prev => {
+      const updated = prev.filter(t => t.id !== id);
+      saveData('@transfers', updated);
+      return updated;
     });
   };
 
-  const addAccount = (name, currency) => {
-    const newAccount = { id: uuid.v4(), name, currency };
-    const updatedAccounts = [...accounts, newAccount];
-    setAccounts(updatedAccounts);
-    saveData('@accounts', updatedAccounts);
+  const addAccount = (name, currency, type = 'cash') => {
+    setAccounts(prev => {
+      const newAccount = { id: uuid.v4(), name, currency, type };
+      const updated = [...prev, newAccount];
+      saveData('@accounts', updated);
+      return updated;
+    });
   };
 
   const deleteAccount = (id) => {
-    const updatedAccounts = accounts.filter(a => a.id !== id);
-    setAccounts(updatedAccounts);
-    saveData('@accounts', updatedAccounts);
+    setAccounts(prev => {
+      const updated = prev.filter(a => a.id !== id);
+      saveData('@accounts', updated);
+      return updated;
+    });
   };
 
   const addCategory = (type, name) => {
-    if (!categories[type].includes(name)) {
-      const updatedCategories = {
-        ...categories,
-        [type]: [...categories[type], name]
-      };
-      setCategories(updatedCategories);
-      saveData('@categories', updatedCategories);
-    }
+    setCategories(prev => {
+      if (prev[type].includes(name)) return prev;
+      const updated = { ...prev, [type]: [...prev[type], name] };
+      saveData('@categories', updated);
+      return updated;
+    });
   };
 
   const deleteCategory = (type, name) => {
-    const updatedCategories = {
-      ...categories,
-      [type]: categories[type].filter(c => c !== name)
-    };
-    setCategories(updatedCategories);
-    saveData('@categories', updatedCategories);
+    setCategories(prev => {
+      const updated = { ...prev, [type]: prev[type].filter(c => c !== name) };
+      saveData('@categories', updated);
+      return updated;
+    });
   };
 
   const toggleTheme = () => {
-    const newTheme = !isDarkMode;
-    setIsDarkMode(newTheme);
-    AsyncStorage.setItem('@theme', newTheme ? 'dark' : 'light');
+    setIsDarkMode(prev => {
+      const next = !prev;
+      saveData('@isDarkMode', next);
+      return next;
+    });
   };
 
-  const toggleRTL = async () => {
-    const newRTL = !isRTL;
-    setIsRTL(newRTL);
-    I18nManager.forceRTL(newRTL);
-    I18nManager.allowRTL(newRTL);
+  const updateExchangeRates = (newRates) => {
+    setExchangeRates(newRates);
+    saveData('@exchangeRates', newRates);
   };
 
   return (
     <FinanceContext.Provider
       value={{
-        transactions,
-        debts,
-        transfers,
-        accounts,
-        categories,
-        isDarkMode,
-        isRTL,
-        pin,
-        isPinEnabled,
-        customers,
+        transactions, addTransaction, deleteTransaction,
+        debts, addDebt, deleteDebt, settleDebt,
+        customers, addCustomer, updateCustomer, deleteCustomer,
         loading,
-        userType,
-        systemBalance,
-        rechargeTransactions,
-        setPin,
-        togglePin,
-        setUserType,
-        addCustomer,
-        deleteCustomer,
-        updateSystemBalance,
-        addRecharge,
-        deleteRecharge,
-        addTransaction,
-        deleteTransaction,
-        addTransfer,
-        deleteTransfer,
-        addDebt,
-        deleteDebt,
-        toggleDebtStatus,
-        settleDebt,
-        addAccount,
-        deleteAccount,
-        addCategory,
-        deleteCategory,
-        toggleTheme,
-        toggleRTL,
+        isDarkMode, toggleTheme,
+        isFirstTime, completeOnboarding,
+        hasSeenWelcomeAlert, markAlertAsSeen,
+        showRechargeSection, toggleRechargeSection,
+        userType, setUserType,
+        systemBalance, updateSystemBalance,
+        rechargeTransactions, addRecharge, deleteRecharge,
+        exchangeRates, updateExchangeRates,
+        accounts, addAccount, deleteAccount,
+        transfers, addTransfer, deleteTransfer,
+        categories, addCategory, deleteCategory,
+        createBackup, restoreBackup
       }}
     >
       {children}
     </FinanceContext.Provider>
   );
 };
+
+export const useFinance = () => useContext(FinanceContext);

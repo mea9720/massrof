@@ -24,17 +24,23 @@ import OnboardingScreen from '../screens/OnboardingScreen';
 const Tab = createBottomTabNavigator();
 
 // Premium Top Dropdown Menu
-const TopMoreMenu = ({ navigation, theme, userType }) => {
+const TopMoreMenu = ({ navigation, theme, userType, showRechargeSection }) => {
   const [visible, setVisible] = useState(false);
 
-  // Business has extra screens in "More", Personal has most in Tabs
   let moreTabs = [
-    { name: 'Settings', label: 'الإعدادات', Icon: SettingsIcon, description: 'تخصيص التطبيق والأمان' },
+    { name: 'Settings', label: 'الإعدادات', Icon: SettingsIcon, description: 'تخصيص التطبيق والمظهر' },
   ];
 
   if (userType === 'business') {
     moreTabs.unshift({ name: 'Reports', label: 'التقارير', Icon: PieChart, description: 'تحليل الأداء المالي' });
-    moreTabs.unshift({ name: 'Orders', label: 'الطلبات', Icon: ShoppingBag, description: 'إدارة طلبات المبيعات' });
+    
+    // If recharge is shown in tab bar, put Orders in More menu
+    // If recharge is NOT shown in tab bar, Orders IS in tab bar, so maybe hide it from More or keep it for easy access
+    if (showRechargeSection) {
+      moreTabs.unshift({ name: 'Orders', label: 'الطلبات', Icon: ShoppingBag, description: 'إدارة طلبات المبيعات' });
+    } else {
+      moreTabs.unshift({ name: 'Recharge', label: 'الرصيد وألعاب', Icon: Zap, description: 'نظام شحن الرصيد' });
+    }
   }
 
   const go = (name) => {
@@ -94,22 +100,22 @@ const TopMoreMenu = ({ navigation, theme, userType }) => {
 };
 
 // Custom Tab Bar with Dynamic Center Add Button
-const CustomTabBar = ({ state, descriptors, navigation, theme, userType }) => {
+const CustomTabBar = ({ state, descriptors, navigation, theme, userType, showRechargeSection }) => {
   const insets = useSafeAreaInsets();
   
-  // Logic to ensure the Add (+) button is ALWAYS in the center (index 2 for 5 tabs)
   let mainTabs = [];
   
   if (userType === 'business') {
     mainTabs = [
       { name: 'Dashboard', label: 'الرئيسية', Icon: Home },
-      { name: 'Recharge', label: 'رصيد', Icon: Zap },
+      showRechargeSection 
+        ? { name: 'Recharge', label: 'رصيد', Icon: Zap }
+        : { name: 'Orders', label: 'الطلبات', Icon: ShoppingBag },
       { name: 'Add', label: 'إضافة', Icon: PlusCircle, isMain: true },
       { name: 'Customers', label: 'الزبائن', Icon: Users },
       { name: 'Debts', label: 'الديون', Icon: CreditCard },
     ];
   } else {
-    // Personal Mode: Dashboard, Reports, Add (+), Debts, Settings
     mainTabs = [
       { name: 'Dashboard', label: 'الرئيسية', Icon: Home },
       { name: 'Reports', label: 'التقارير', Icon: PieChart },
@@ -186,18 +192,18 @@ const CustomTabBar = ({ state, descriptors, navigation, theme, userType }) => {
 };
 
 export function AppNavigatorContent() {
-  const { isDarkMode, userType, loading } = useFinance();
+  const { isDarkMode, userType, loading, showRechargeSection, isFirstTime } = useFinance();
   const theme = isDarkMode ? COLORS.dark : COLORS.light;
 
   if (loading) return null;
 
-  if (!userType) {
+  if (isFirstTime) {
     return <OnboardingScreen />;
   }
 
   return (
     <Tab.Navigator
-      tabBar={(props) => <CustomTabBar {...props} theme={theme} userType={userType} />}
+      tabBar={(props) => <CustomTabBar {...props} theme={theme} userType={userType} showRechargeSection={showRechargeSection} />}
       screenOptions={({ navigation }) => ({
         headerStyle: {
           backgroundColor: theme.background,
@@ -212,12 +218,19 @@ export function AppNavigatorContent() {
           color: theme.text,
         },
         headerTitleAlign: 'center',
-        headerRight: () => <TopMoreMenu navigation={navigation} theme={theme} userType={userType} />,
+        headerRight: () => (
+          <TopMoreMenu 
+            navigation={navigation} 
+            theme={theme} 
+            userType={userType} 
+            showRechargeSection={showRechargeSection} 
+          />
+        ),
       })}
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ title: 'الرئيسية' }} />
       <Tab.Screen name="Orders" component={OrderScreen} options={{ title: 'الطلبات' }} />
-      <Tab.Screen name="Recharge" component={RechargeScreen} options={{ title: 'رصيد وألعاب' }} />
+      <Tab.Screen name="Recharge" component={RechargeScreen} options={{ title: 'الرصيد وألعاب' }} />
       <Tab.Screen name="Add" component={AddTransactionScreen} options={{ title: 'إضافة معاملة' }} />
       <Tab.Screen name="Customers" component={CustomersScreen} options={{ title: 'الزبائن' }} />
       <Tab.Screen name="Debts" component={DebtsScreen} options={{ title: 'الديون' }} />

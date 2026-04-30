@@ -2,13 +2,12 @@ import React, { useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { FinanceProvider, useFinance } from './src/context/FinanceContext';
 import AppNavigator from './src/navigation/AppNavigator';
-import LockScreen from './src/screens/LockScreen';
+import OnboardingScreen from './src/screens/OnboardingScreen';
 import { StatusBar } from 'expo-status-bar';
 import { View, ActivityIndicator } from 'react-native';
 
 const MainApp = () => {
-  const { isPinEnabled, loading, pin } = useFinance();
-  const [unlocked, setUnlocked] = useState(false);
+  const { loading, isFirstTime } = useFinance();
 
   if (loading) {
     return (
@@ -18,8 +17,8 @@ const MainApp = () => {
     );
   }
 
-  if (isPinEnabled && pin && !unlocked) {
-    return <LockScreen onUnlock={() => setUnlocked(true)} />;
+  if (isFirstTime) {
+    return <OnboardingScreen />;
   }
 
   return <AppNavigator />;

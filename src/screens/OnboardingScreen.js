@@ -1,124 +1,200 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, StatusBar, Image, SafeAreaView } from 'react-native';
+import React, { useState, useRef } from 'react';
+import {
+  View, Text, StyleSheet, FlatList, Animated,
+  TouchableOpacity, Dimensions, StatusBar, SafeAreaView
+} from 'react-native';
 import { useFinance } from '../context/FinanceContext';
-import { COLORS } from '../constants/theme';
-import { Briefcase, User, Check, Zap, ShoppingBag, CreditCard, PieChart } from 'lucide-react-native';
+import { COLORS, SIZES } from '../constants/theme';
+import { 
+  Wallet, Coins, History, ShieldCheck, 
+  ArrowRight, CheckCircle2, LayoutDashboard, PlusCircle,
+  Briefcase, User
+} from 'lucide-react-native';
+
+const { width, height } = Dimensions.get('window');
+
+const SLIDES = [
+  {
+    id: '1',
+    title: 'أهلاً بك في مصروف',
+    description: 'رفيقك الذكي لإدارة أموالك وحساباتك بكل سهولة ويسر.',
+    Icon: Wallet,
+    color: '#3B82F6'
+  },
+  {
+    id: '2',
+    title: 'تعدد العملات',
+    description: 'تابع أرصدتك بـ ($) والدولار والليرة التركية والسورية في مكان واحد.',
+    Icon: Coins,
+    color: '#10B981'
+  },
+  {
+    id: '3',
+    title: 'إدارة الديون والزبائن',
+    description: 'سجل ديونك وحصّلها بذكاء، مع متابعة دقيقة لكل زبون.',
+    Icon: History,
+    color: '#F59E0B'
+  },
+  {
+    id: '4', // This will be the selection slide
+    title: 'كيف ستستخدم التطبيق؟',
+    description: 'اختر الوضع الذي يناسب احتياجك (يمكنك تغييره لاحقاً من الإعدادات).',
+    Icon: LayoutDashboard,
+    color: '#8B5CF6'
+  }
+];
 
 const OnboardingScreen = () => {
-  const { setUserType, isDarkMode } = useFinance();
+  const { completeOnboarding, isDarkMode, setUserType, userType } = useFinance();
   const theme = isDarkMode ? COLORS.dark : COLORS.light;
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const scrollX = useRef(new Animated.Value(0)).current;
+  const slidesRef = useRef(null);
 
-  const handleSelect = (type) => {
+  const viewableItemsChanged = useRef(({ viewableItems }) => {
+    if (viewableItems[0]) {
+      setCurrentIndex(viewableItems[0].index);
+    }
+  }).current;
+
+  const viewConfig = useRef({ viewAreaCoveragePercentThreshold: 50 }).current;
+
+  const scrollTo = () => {
+    if (currentIndex < SLIDES.length - 1) {
+      slidesRef.current.scrollToIndex({ index: currentIndex + 1 });
+    }
+  };
+
+  const handleFinish = (type) => {
     setUserType(type);
+    completeOnboarding();
+  };
+
+  const Slide = ({ item, index }) => {
+    const Icon = item.Icon;
+    const isLast = index === SLIDES.length - 1;
+
+    return (
+      <View style={[styles.slide, { width }]}>
+        <View style={[styles.iconContainer, { backgroundColor: item.color + '15' }]}>
+          <Icon size={120} color={item.color} strokeWidth={1.5} />
+        </View>
+        <View style={styles.textContainer}>
+          <Text style={[styles.title, { color: theme.text }]}>{item.title}</Text>
+          <Text style={[styles.description, { color: theme.textSecondary }]}>{item.description}</Text>
+        </View>
+
+        {isLast && (
+          <View style={styles.selectionRow}>
+            <TouchableOpacity 
+              style={[styles.typeCard, { borderColor: theme.border, backgroundColor: theme.card }]}
+              onPress={() => handleFinish('business')}
+            >
+              <View style={[styles.typeIconBg, { backgroundColor: '#3B82F620' }]}>
+                <Briefcase size={28} color="#3B82F6" />
+              </View>
+              <Text style={[styles.typeName, { color: theme.text }]}>إدارة أعمال</Text>
+              <Text style={styles.typeDesc}>محلات، ديون، رصيد</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={[styles.typeCard, { borderColor: theme.border, backgroundColor: theme.card }]}
+              onPress={() => handleFinish('personal')}
+            >
+              <View style={[styles.typeIconBg, { backgroundColor: '#10B98120' }]}>
+                <User size={28} color="#10B981" />
+              </View>
+              <Text style={[styles.typeName, { color: theme.text }]}>استخدام شخصي</Text>
+              <Text style={styles.typeDesc}>مصاريف يومية بسيطة</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+    );
   };
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       
-      <View style={styles.header}>
-        <View style={[styles.logoBg, { backgroundColor: theme.primary }]}>
-          <Zap size={40} color="#fff" />
+      <View style={{ flex: 3 }}>
+        <FlatList
+          data={SLIDES}
+          renderItem={({ item, index }) => <Slide item={item} index={index} />}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          pagingEnabled
+          bounces={false}
+          keyExtractor={(item) => item.id}
+          onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
+            useNativeDriver: false,
+          })}
+          onViewableItemsChanged={viewableItemsChanged}
+          viewabilityConfig={viewConfig}
+          ref={slidesRef}
+          inverted // Keep RTL feel
+        />
+      </View>
+
+      <View style={styles.footer}>
+        {/* Pagination */}
+        <View style={styles.pagination}>
+          {SLIDES.map((_, i) => {
+            const inputRange = [(i - 1) * width, i * width, (i + 1) * width];
+            const dotWidth = scrollX.interpolate({
+              inputRange,
+              outputRange: [10, 20, 10],
+              extrapolate: 'clamp',
+            });
+            const opacity = scrollX.interpolate({
+              inputRange,
+              outputRange: [0.3, 1, 0.3],
+              extrapolate: 'clamp',
+            });
+            return (
+              <Animated.View 
+                key={i} 
+                style={[styles.dot, { width: dotWidth, opacity, backgroundColor: theme.primary }]} 
+              />
+            );
+          })}
         </View>
-        <Text style={[styles.welcome, { color: theme.text }]}>مرحباً بك في مصروف</Text>
-        <Text style={[styles.subWelcome, { color: theme.textSecondary }]}>اختر نوع استخدامك المفضل للبدء</Text>
+
+        {/* Button - only show if NOT on the last slide */}
+        {currentIndex < SLIDES.length - 1 && (
+          <TouchableOpacity 
+            style={[styles.button, { backgroundColor: theme.primary }]} 
+            onPress={scrollTo}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.buttonText}>التالي</Text>
+            <ArrowRight size={20} color="#fff" style={{marginRight: 10, transform: [{scaleX: -1}]}} />
+          </TouchableOpacity>
+        )}
       </View>
-
-      <View style={styles.optionsContainer}>
-        {/* Business Option */}
-        <TouchableOpacity 
-          style={[styles.optionCard, { backgroundColor: theme.card, borderColor: theme.border }]}
-          onPress={() => handleSelect('business')}
-          activeOpacity={0.7}
-        >
-          <View style={[styles.iconCircle, { backgroundColor: theme.primaryLight }]}>
-            <Briefcase size={32} color={theme.primary} />
-          </View>
-          <View style={styles.optionInfo}>
-            <Text style={[styles.optionTitle, { color: theme.text }]}>محل تجاري / عمل خاص</Text>
-            <Text style={[styles.optionDesc, { color: theme.textSecondary }]}>إدارة مبيعات، زبائن، شحن رصيد، وديون شاملة.</Text>
-            
-            <View style={styles.featuresRow}>
-              <FeatureTag icon={ShoppingBag} text="طلبات" theme={theme} />
-              <FeatureTag icon={Zap} text="شحن" theme={theme} />
-              <FeatureTag icon={CreditCard} text="ديون" theme={theme} />
-            </View>
-          </View>
-          <View style={styles.arrowBg}>
-            <Check size={20} color={theme.primary} />
-          </View>
-        </TouchableOpacity>
-
-        {/* Personal Option */}
-        <TouchableOpacity 
-          style={[styles.optionCard, { backgroundColor: theme.card, borderColor: theme.border }]}
-          onPress={() => handleSelect('personal')}
-          activeOpacity={0.7}
-        >
-          <View style={[styles.iconCircle, { backgroundColor: COLORS.light.successLight }]}>
-            <User size={32} color={COLORS.light.success} />
-          </View>
-          <View style={styles.optionInfo}>
-            <Text style={[styles.optionTitle, { color: theme.text }]}>استخدام شخصي</Text>
-            <Text style={[styles.optionDesc, { color: theme.textSecondary }]}>تتبع مصاريفك اليومية، دخلك، وديونك الشخصية فقط.</Text>
-            
-            <View style={styles.featuresRow}>
-              <FeatureTag icon={PieChart} text="تقارير" theme={theme} />
-              <FeatureTag icon={CreditCard} text="ديون" theme={theme} />
-            </View>
-          </View>
-          <View style={styles.arrowBg}>
-            <Check size={20} color={COLORS.light.success} />
-          </View>
-        </TouchableOpacity>
-      </View>
-
-      <Text style={[styles.footerText, { color: theme.textSecondary }]}>
-        يمكنك تغيير هذا الخيار لاحقاً من الإعدادات
-      </Text>
     </SafeAreaView>
   );
 };
 
-const FeatureTag = ({ icon: Icon, text, theme }) => (
-  <View style={[styles.tag, { backgroundColor: theme.background }]}>
-    <Icon size={12} color={theme.textSecondary} />
-    <Text style={[styles.tagText, { color: theme.textSecondary }]}>{text}</Text>
-  </View>
-);
-
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 24 },
-  header: { alignItems: 'center', marginTop: 60, marginBottom: 40 },
-  logoBg: { width: 80, height: 80, borderRadius: 25, justifyContent: 'center', alignItems: 'center', marginBottom: 20 },
-  welcome: { fontSize: 26, fontWeight: 'bold', marginBottom: 8 },
-  subWelcome: { fontSize: 15, textAlign: 'center' },
-  
-  optionsContainer: { gap: 20 },
-  optionCard: {
-    flexDirection: 'row-reverse',
-    padding: 20,
-    borderRadius: 24,
-    borderWidth: 1,
-    alignItems: 'center',
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-  },
-  iconCircle: { width: 64, height: 64, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
-  optionInfo: { flex: 1, marginRight: 16, alignItems: 'flex-end' },
-  optionTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 4 },
-  optionDesc: { fontSize: 12, textAlign: 'right', marginBottom: 12 },
-  
-  featuresRow: { flexDirection: 'row-reverse', gap: 6 },
-  tag: { flexDirection: 'row-reverse', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
-  tagText: { fontSize: 10, fontWeight: '600' },
-  
-  arrowBg: { width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.05)', justifyContent: 'center', alignItems: 'center' },
-  
-  footerText: { textAlign: 'center', marginTop: 'auto', marginBottom: 20, fontSize: 12 },
+  container: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  slide: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  iconContainer: { width: 200, height: 200, borderRadius: 100, justifyContent: 'center', alignItems: 'center', marginBottom: 30 },
+  textContainer: { alignItems: 'center', marginBottom: 20 },
+  title: { fontSize: 24, fontWeight: 'bold', marginBottom: 10, textAlign: 'center' },
+  description: { fontSize: 14, textAlign: 'center', lineHeight: 22, paddingHorizontal: 30 },
+  footer: { height: height * 0.2, justifyContent: 'space-between', paddingHorizontal: 40, width: '100%', paddingBottom: 30 },
+  pagination: { flexDirection: 'row', height: 40, justifyContent: 'center', alignItems: 'center', gap: 8 },
+  dot: { height: 8, borderRadius: 4, marginHorizontal: 2 },
+  button: { height: 55, borderRadius: 20, flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', elevation: 5 },
+  buttonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+
+  // Selection Slide Styles
+  selectionRow: { flexDirection: 'row-reverse', gap: 15, marginTop: 20, width: '100%', paddingHorizontal: 10 },
+  typeCard: { flex: 1, padding: 20, borderRadius: 25, borderWidth: 1, alignItems: 'center', elevation: 3, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 5 },
+  typeIconBg: { width: 60, height: 60, borderRadius: 20, justifyContent: 'center', alignItems: 'center', marginBottom: 12 },
+  typeName: { fontSize: 15, fontWeight: 'bold', marginBottom: 4 },
+  typeDesc: { fontSize: 10, color: '#94A3B8', textAlign: 'center' }
 });
 
 export default OnboardingScreen;
