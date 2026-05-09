@@ -1,15 +1,25 @@
-import React, { useState, useRef } from 'react';
 import {
-  View, Text, StyleSheet, FlatList, Animated,
-  TouchableOpacity, Dimensions, StatusBar, SafeAreaView
-} from 'react-native';
-import { useFinance } from '../context/FinanceContext';
-import { COLORS, SIZES } from '../constants/theme';
-import { 
-  Wallet, Coins, History, ShieldCheck, 
-  ArrowRight, CheckCircle2, LayoutDashboard, PlusCircle,
-  Briefcase, User
+  ArrowRight,
+  Briefcase,
+  Coins, History,
+  LayoutDashboard,
+  User,
+  Wallet
 } from 'lucide-react-native';
+import { useRef, useState } from 'react';
+import {
+  Animated,
+  Dimensions,
+  FlatList,
+  SafeAreaView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
+} from 'react-native';
+import { COLORS } from '../constants/theme';
+import { useFinance } from '../context/FinanceContext';
 
 const { width, height } = Dimensions.get('window');
 
@@ -86,7 +96,7 @@ const OnboardingScreen = () => {
 
         {isLast && (
           <View style={styles.selectionRow}>
-            <TouchableOpacity 
+            <TouchableOpacity
               style={[styles.typeCard, { borderColor: theme.border, backgroundColor: theme.card }]}
               onPress={() => handleFinish('business')}
             >
@@ -97,7 +107,7 @@ const OnboardingScreen = () => {
               <Text style={styles.typeDesc}>محلات، ديون، رصيد</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity 
+            <TouchableOpacity
               style={[styles.typeCard, { borderColor: theme.border, backgroundColor: theme.card }]}
               onPress={() => handleFinish('personal')}
             >
@@ -116,7 +126,7 @@ const OnboardingScreen = () => {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
-      
+
       <View style={{ flex: 3 }}>
         <FlatList
           data={SLIDES}
@@ -152,9 +162,9 @@ const OnboardingScreen = () => {
               extrapolate: 'clamp',
             });
             return (
-              <Animated.View 
-                key={i} 
-                style={[styles.dot, { width: dotWidth, opacity, backgroundColor: theme.primary }]} 
+              <Animated.View
+                key={i}
+                style={[styles.dot, { width: dotWidth, opacity, backgroundColor: theme.primary }]}
               />
             );
           })}
@@ -162,13 +172,13 @@ const OnboardingScreen = () => {
 
         {/* Button - only show if NOT on the last slide */}
         {currentIndex < SLIDES.length - 1 && (
-          <TouchableOpacity 
-            style={[styles.button, { backgroundColor: theme.primary }]} 
+          <TouchableOpacity
+            style={[styles.button, { backgroundColor: theme.primary }]}
             onPress={scrollTo}
             activeOpacity={0.8}
           >
             <Text style={styles.buttonText}>التالي</Text>
-            <ArrowRight size={20} color="#fff" style={{marginRight: 10, transform: [{scaleX: -1}]}} />
+            <ArrowRight size={20} color="#fff" style={{ marginRight: 10, transform: [{ scaleX: -1 }] }} />
           </TouchableOpacity>
         )}
       </View>
